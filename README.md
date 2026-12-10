@@ -26,7 +26,7 @@ The Android APK uses Cordova and the Windows desktop app uses Electron. Both sta
 
 The **Build Vibey packages** workflow is manually triggered from the repository's **Actions** tab. It builds the Android APK on Ubuntu and the x64 Windows installer on Windows, then uploads each as a 30-day workflow artifact. It does not publish a GitHub Release.
 
-Each platform signs its package when all of that platform's signing secrets are configured; otherwise it uploads a clearly labeled unsigned package (`vibey-android-unsigned` or `vibey-windows-unsigned`). The jobs choose signing independently. Open the completed workflow run to download its artifacts.
+The Android job signs its package when all Android signing secrets are configured; otherwise it uploads a clearly labeled unsigned APK (`vibey-android-unsigned`). The Windows job uses the configured release certificate when its signing secrets are available; otherwise it creates a temporary self-signed debug certificate and uploads `vibey-windows-debug-signed`. That debug signature is useful for testing signature validation but is not trusted by Windows on other machines and will not remove publisher or SmartScreen warnings. The jobs choose signing independently. Open the completed workflow run to download its artifacts.
 
 Add secrets under **Settings → Secrets and variables → Actions → New repository secret**. To enable Android APK signing, add:
 
@@ -52,7 +52,7 @@ Convert each keystore/PFX file to base64 on your machine, then save the output d
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("vibey-release.jks"))
 ```
 
-Create and keep the Android keystore and Windows certificate private; never commit them or paste secret values into chat. Back up the Android keystore securely because future updates to the same Android app need a compatible signing key. An unsigned Android release APK must be signed before Android will install it. An unsigned Windows installer may show an unknown-publisher or SmartScreen warning.
+Create and keep the Android keystore and Windows release certificate private; never commit them or paste secret values into chat. Back up the Android keystore securely because future updates to the same Android app need a compatible signing key. An unsigned Android release APK must be signed before Android will install it. A debug-signed Windows installer has a valid test signature but remains untrusted unless the certificate is installed on the target machine. For publicly trusted Windows signing, configure the release certificate secrets above.
 
 ### Build an Android APK
 
@@ -75,7 +75,7 @@ npm install
 npm run windows:exe
 ```
 
-This creates an x64 NSIS installer `.exe` under `artifacts/`. Local builds are unsigned unless a Windows signing certificate is configured. The GitHub Actions workflow signs the installer when its signing secrets are available. It bundles Electron, so the download is larger than an app that uses the system WebView. Build on Windows for the most reliable installer output.
+This creates an x64 NSIS installer `.exe` under `artifacts/`. Local builds are unsigned unless a Windows signing certificate is configured. GitHub Actions uses its release certificate secrets when available; otherwise it signs with a temporary self-signed debug certificate. That debug signature does not make Windows trust the installer. It bundles Electron, so the download is larger than an app that uses the system WebView. Build on Windows for the most reliable installer output.
 
 ### Run the desktop app during development
 

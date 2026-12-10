@@ -163,8 +163,8 @@ jobs:
               -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
             $mode = "signed"
           } else {
-            $mode = "unsigned"
-            Write-Warning "Windows signing secrets are incomplete; building an unsigned installer."
+            $mode = "debug-signed"
+            Write-Warning "Windows release signing secrets are incomplete; using a temporary self-signed debug certificate. Windows will not trust this certificate by default."
           }
           "mode=$mode" >> $env:GITHUB_OUTPUT
 
@@ -187,20 +187,54 @@ jobs:
           WIN_CSC_LINK: ${{ steps.windows-certificate.outputs.path }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          npm run windows:exe
-          $installer = Get-ChildItem artifacts -File -Filter "*.exe" | Select-Object -First 1
-          if ($null -eq $installer) {
-            throw "Electron Builder did not produce a Windows installer."
-          }
-          $outputPath = Join-Path "artifacts" "Vibey-Setup-$env:SIGNING_MODE.exe"
-          Move-Item -LiteralPath $installer.FullName -Destination $outputPath
-          if ($env:SIGNING_MODE -eq "signed") {
+          $debugCertificate = $null
+          $debugCertificatePath = Join-Path $env:RUNNER_TEMP "vibey-debug-signing.pfx"
+          try {
+            if ($env:SIGNING_MODE -eq "debug-signed") {
+              $debugCertificate = New-SelfSignedCertificate `
+                -Type CodeSigningCert `
+                -Subject "CN=Vibey Debug Signing" `
+                -CertStoreLocation "Cert:\CurrentUser\My" `
+                -KeyExportPolicy Exportable `
+                -NotAfter (Get-Date).AddDays(2)
+              $debugPassword = [Guid]::NewGuid().ToString("N") + [Guid]::NewGuid().ToString("N")
+              $secureDebugPassword = ConvertTo-SecureString -String $debugPassword -AsPlainText -Force
+              Export-PfxCertificate `
+                -Cert $debugCertificate `
+                -FilePath $debugCertificatePath `
+                -Password $secureDebugPassword | Out-Null
+              $env:WIN_CSC_LINK = $debugCertificatePath
+              $env:WIN_CSC_KEY_PASSWORD = $debugPassword
+            }
+
+            npm run windows:exe
+            if ($LASTEXITCODE -ne 0) {
+              throw "Electron Builder failed with exit code $LASTEXITCODE."
+            }
+            $installer = Get-ChildItem artifacts -File -Filter "*.exe" | Select-Object -First 1
+            if ($null -eq $installer) {
+              throw "Electron Builder did not produce a Windows installer."
+            }
+            $outputPath = Join-Path "artifacts" "Vibey-Setup-$env:SIGNING_MODE.exe"
+            Move-Item -LiteralPath $installer.FullName -Destination $outputPath
             $signature = Get-AuthenticodeSignature -FilePath $outputPath
-            if ($signature.Status -ne "Valid") {
-              throw "The Windows installer signature is not valid: $($signature.Status)"
+            if ($env:SIGNING_MODE -eq "signed") {
+              if ($signature.Status -ne "Valid") {
+                throw "The Windows installer signature is not valid: $($signature.Status)"
+              }
+            } elseif ($signature.Status -notin @("Valid", "NotTrusted") -or
+                $signature.SignerCertificate.Subject -ne "CN=Vibey Debug Signing") {
+              throw "The Windows installer does not have the expected debug signature: $($signature.Status)"
+            }
+            "Windows package mode: $env:SIGNING_MODE" >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            if (Test-Path -LiteralPath $debugCertificatePath) {
+              Remove-Item -LiteralPath $debugCertificatePath -Force
+            }
+            if ($null -ne $debugCertificate) {
+              Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($debugCertificate.Thumbprint)" -Force
             }
           }
-          "Windows package mode: $env:SIGNING_MODE" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Remove temporary Windows signing certificate
         if: always() && steps.windows-certificate.outputs.path != ''
