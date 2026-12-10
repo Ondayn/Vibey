@@ -9,9 +9,35 @@ if (!context) {
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const palette = [184, 205, 258, 284, 326, 42, 151];
 const emoji = ["✨", "💖", "🌙", "🦋", "🌸", "⭐", "🫧"];
-const noteFrequencies = [523.25, 587.33, 659.25, 783.99, 880];
+const texturePresets = ["grain", "star-dust", "nebula", "wave-lines"];
+const noteZones = [
+  { note: "C4", midi: 60 },
+  { note: "D4", midi: 62 },
+  { note: "E4", midi: 64 },
+  { note: "G4", midi: 67 },
+  { note: "A4", midi: 69 },
+];
+const instrumentAnchors = [
+  { note: "C4", midi: 60 },
+  { note: "E4", midi: 64 },
+  { note: "A4", midi: 69 },
+];
+const natureSamples = [
+  "assets/audio/nature/starling-chirp.mp3",
+  "assets/audio/nature/bird-chirp.mp3",
+  "assets/audio/nature/water-drops.mp3",
+];
+const percussionSamples = [
+  "assets/audio/percussion/granulized-hit.mp3",
+  "assets/audio/percussion/metal-sheet-hit.mp3",
+  "assets/audio/percussion/open-bongo.mp3",
+  "assets/audio/percussion/deep-shaker.mp3",
+  "assets/audio/percussion/bottle-hit.mp3",
+];
 const particles = [];
 const maxCanvasPixels = 2_500_000;
+const holdThreshold = 360;
+const holdFadeDuration = 0.65;
 
 let width = 0;
 let height = 0;
@@ -20,7 +46,15 @@ let animationFrame = 0;
 let previousFrameTime = 0;
 let previousPointer = null;
 let audioContext = null;
+let audioMasterGain = null;
 let soundEnabled = true;
+let audioSupportWarningShown = false;
+let pointerPress = null;
+let holdEffect = null;
+const sampleBuffers = new Map();
+const sampleLoads = new Map();
+
+document.body.dataset.texture = randomItem(texturePresets);
 
 function random(min, max) {
   return min + Math.random() * (max - min);
@@ -36,8 +70,26 @@ function randomColor() {
 }
 
 function resizeCanvas() {
-  width = window.innerWidth;
-  height = window.innerHeight;
+  const nextWidth = window.innerWidth;
+  const nextHeight = window.innerHeight;
+  if (width > 0 && height > 0) {
+    const scaleX = nextWidth / width;
+    const scaleY = nextHeight / height;
+    if (holdEffect) {
+      holdEffect.x *= scaleX;
+      holdEffect.y *= scaleY;
+      for (const point of holdEffect.points) {
+        point.x *= scaleX;
+        point.y *= scaleY;
+      }
+    }
+    if (pointerPress) {
+      pointerPress.x *= scaleX;
+      pointerPress.y *= scaleY;
+    }
+  }
+  width = nextWidth;
+  height = nextHeight;
   pixelRatio = Math.max(
     0.75,
     Math.min(
@@ -538,6 +590,7 @@ function renderFrame(time) {
   previousFrameTime = time;
 
   context.clearRect(0, 0, width, height);
+  drawHoldEffect(delta);
 
   let activeParticles = 0;
   for (let i = 0; i < particles.length; i += 1) {
@@ -559,10 +612,12 @@ function renderFrame(time) {
   }
   particles.length = activeParticles;
 
-  if (particles.length > 0) {
+  if (particles.length > 0 || (holdEffect && (!reducedMotionQuery.matches || holdEffect.releasing))) {
     requestFrame();
-  } else {
+  } else if (!holdEffect) {
     context.clearRect(0, 0, width, height);
+    previousFrameTime = 0;
+  } else {
     previousFrameTime = 0;
   }
 }
@@ -611,27 +666,222 @@ function handlePointerMove(event) {
   if (addedTrail) requestFrame();
 }
 
-function playClickSound() {
-  if (!soundEnabled || typeof window.AudioContext !== "function") return;
-  if (!audioContext) audioContext = new window.AudioContext();
-  if (audioContext.state === "suspended") {
-    void audioContext.resume().catch((error) => {
-      console.warn("The click sound could not be started.", error);
-    });
+function getMappedSample(x, y) {
+  const lane = Math.min(4, Math.max(0, Math.floor((y / height) * 5)));
+  const zone = Math.min(4, Math.max(0, Math.floor((x / width) * 5)));
+
+  if (lane < 3) {
+    const instrument = ["violin", "piano", "flute"][lane];
+    const target = noteZones[zone];
+    const anchor = instrumentAnchors.reduce((nearest, current) => (
+      Math.abs(current.midi - target.midi) < Math.abs(nearest.midi - target.midi)
+        ? current
+        : nearest
+    ));
+    return {
+      path: `assets/audio/instruments/${instrument}/${anchor.note}.mp3`,
+      playbackRate: 2 ** ((target.midi - anchor.midi) / 12),
+      lane,
+    };
   }
 
-  const start = audioContext.currentTime;
-  const oscillator = audioContext.createOscillator();
-  const volume = audioContext.createGain();
-  oscillator.type = "sine";
-  oscillator.frequency.value = randomItem(noteFrequencies) * random(0.97, 1.03);
-  volume.gain.setValueAtTime(0.0001, start);
-  volume.gain.exponentialRampToValueAtTime(0.045, start + 0.018);
-  volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.19);
-  oscillator.connect(volume);
-  volume.connect(audioContext.destination);
-  oscillator.start(start);
-  oscillator.stop(start + 0.2);
+  const samples = lane === 3 ? natureSamples : percussionSamples;
+  const sampleIndex = Math.min(samples.length - 1, Math.floor((zone / 5) * samples.length));
+  return { path: samples[sampleIndex], playbackRate: 1, lane };
+}
+
+function getAudioContext() {
+  if (typeof window.AudioContext !== "function") {
+    if (!audioSupportWarningShown) {
+      console.warn("Sampled audio requires Web Audio support in this browser.");
+      audioSupportWarningShown = true;
+    }
+    return null;
+  }
+  if (!audioContext) {
+    const newContext = new window.AudioContext();
+    const newMasterGain = newContext.createGain();
+    newMasterGain.gain.value = soundEnabled ? 0.8 : 0;
+    newMasterGain.connect(newContext.destination);
+    audioContext = newContext;
+    audioMasterGain = newMasterGain;
+  }
+  return audioContext;
+}
+
+function loadSample(path) {
+  if (sampleBuffers.has(path)) return Promise.resolve(sampleBuffers.get(path));
+  if (sampleLoads.has(path)) return sampleLoads.get(path);
+
+  const loading = fetch(path)
+    .then((response) => {
+      if (!response.ok) throw new Error(`Could not load sample ${path}: HTTP ${response.status}`);
+      return response.arrayBuffer();
+    })
+    .then((data) => audioContext.decodeAudioData(data))
+    .then((buffer) => {
+      sampleBuffers.set(path, buffer);
+      return buffer;
+    })
+    .catch((error) => {
+      sampleLoads.delete(path);
+      throw error;
+    });
+  sampleLoads.set(path, loading);
+  return loading;
+}
+
+async function playMappedSound(x, y) {
+  if (!soundEnabled) return;
+
+  try {
+    const activeAudioContext = getAudioContext();
+    if (!activeAudioContext) return;
+    if (activeAudioContext.state === "suspended") await activeAudioContext.resume();
+    const sample = getMappedSample(x, y);
+    const buffer = await loadSample(sample.path);
+    if (!soundEnabled) return;
+
+    const start = activeAudioContext.currentTime;
+    const source = activeAudioContext.createBufferSource();
+    const volume = activeAudioContext.createGain();
+    const durationLimit = sample.lane < 3 ? 1.25 : 0.75;
+    const duration = Math.min(buffer.duration / sample.playbackRate, durationLimit);
+    const end = start + duration;
+
+    source.buffer = buffer;
+    source.playbackRate.setValueAtTime(sample.playbackRate, start);
+    volume.gain.setValueAtTime(0.0001, start);
+    volume.gain.linearRampToValueAtTime(sample.lane < 3 ? 0.19 : 0.16, start + 0.012);
+    volume.gain.setValueAtTime(sample.lane < 3 ? 0.19 : 0.16, Math.max(start + 0.02, end - 0.08));
+    volume.gain.exponentialRampToValueAtTime(0.0001, end);
+    source.connect(volume);
+    volume.connect(audioMasterGain);
+    source.start(start);
+    source.stop(end + 0.02);
+  } catch (error) {
+    console.warn("The mapped sound could not be played.", error);
+  }
+}
+
+function createHoldEffect(x, y) {
+  const mode = randomItem(["resonance", "aurora", "constellation"]);
+  const points = mode === "constellation"
+    ? Array.from({ length: reducedMotionQuery.matches ? 24 : 42 }, () => ({
+      x: random(0, width),
+      y: random(0, height),
+      phase: random(0, Math.PI * 2),
+    }))
+    : [];
+  const connections = [];
+
+  if (mode === "constellation") {
+    for (let i = 0; i < points.length; i += 1) {
+      const nearest = points
+        .map((point, index) => ({
+          index,
+          distance: Math.hypot(points[i].x - point.x, points[i].y - point.y),
+        }))
+        .filter((point) => point.index !== i && point.distance < Math.min(width, height) * 0.2)
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 2);
+
+      for (const point of nearest) {
+        if (point.index > i) connections.push([i, point.index]);
+      }
+    }
+  }
+
+  return {
+    mode,
+    x,
+    y,
+    color: randomColor(),
+    secondaryColor: randomColor(),
+    points,
+    connections,
+    elapsed: 0,
+    releasing: false,
+    fadeRemaining: holdFadeDuration,
+  };
+}
+
+function drawHoldEffect(delta) {
+  if (!holdEffect) return;
+  const effect = holdEffect;
+  effect.elapsed += delta;
+  if (effect.releasing) {
+    effect.fadeRemaining -= delta;
+    if (effect.fadeRemaining <= 0) {
+      holdEffect = null;
+      return;
+    }
+  }
+
+  const fade = effect.releasing ? effect.fadeRemaining / holdFadeDuration : 1;
+  const phase = reducedMotionQuery.matches ? 0 : effect.elapsed;
+  context.save();
+  context.globalAlpha = 0.22 * fade;
+
+  if (effect.mode === "resonance") {
+    const maxRadius = getMaxScreenRadius(effect.x, effect.y);
+    context.lineWidth = reducedMotionQuery.matches ? 1 : 1.5;
+    for (let ring = 0; ring < 6; ring += 1) {
+      const progress = reducedMotionQuery.matches
+        ? (ring + 1) / 7
+        : ((phase * 0.18 + ring / 6) % 1);
+      context.globalAlpha = (0.18 - ring * 0.018) * fade;
+      context.strokeStyle = ring % 2 === 0 ? effect.color : effect.secondaryColor;
+      context.beginPath();
+      context.arc(effect.x, effect.y, maxRadius * progress, 0, Math.PI * 2);
+      context.stroke();
+    }
+  } else if (effect.mode === "aurora") {
+    context.lineWidth = Math.max(34, height * 0.12);
+    context.lineCap = "round";
+    for (let band = 0; band < 4; band += 1) {
+      const offset = reducedMotionQuery.matches ? 0 : Math.sin(phase * 0.32 + band * 1.7) * height * 0.06;
+      const baseline = height * (0.22 + band * 0.19) + offset;
+      context.globalAlpha = (0.05 + (band % 2) * 0.012) * fade;
+      context.strokeStyle = band % 2 === 0 ? effect.color : effect.secondaryColor;
+      context.beginPath();
+      context.moveTo(-width * 0.05, baseline);
+      context.bezierCurveTo(
+        width * 0.24,
+        baseline - height * (0.18 + Math.sin(phase * 0.2 + band) * 0.05),
+        width * 0.68,
+        baseline + height * (0.14 + Math.cos(phase * 0.23 + band) * 0.05),
+        width * 1.05,
+        baseline - height * 0.04,
+      );
+      context.stroke();
+    }
+  } else {
+    context.lineWidth = 1;
+    context.strokeStyle = effect.secondaryColor;
+    context.globalAlpha = 0.13 * fade;
+    for (const [fromIndex, toIndex] of effect.connections) {
+      const from = effect.points[fromIndex];
+      const to = effect.points[toIndex];
+      context.beginPath();
+      context.moveTo(from.x, from.y);
+      context.lineTo(to.x, to.y);
+      context.stroke();
+    }
+
+    for (const point of effect.points) {
+      const twinkle = reducedMotionQuery.matches
+        ? 0.65
+        : 0.5 + Math.sin(phase * 1.4 + point.phase) * 0.3;
+      context.globalAlpha = twinkle * 0.52 * fade;
+      context.fillStyle = effect.color;
+      context.beginPath();
+      context.arc(point.x, point.y, 1.2 + twinkle * 1.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  context.restore();
 }
 
 function addClickBurst(x, y) {
@@ -671,28 +921,66 @@ function addClickBurst(x, y) {
     addSparkBurst(x, y, 22, 140);
   }
 
-  playClickSound();
   requestFrame();
 }
 
 canvas.addEventListener("pointermove", handlePointerMove, { passive: true });
 canvas.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0) return;
+  if (event.button !== 0 || pointerPress) return;
   moveCursor(event);
   cursor.classList.add("is-down");
   previousPointer = { x: event.clientX, y: event.clientY };
-  addClickBurst(event.clientX, event.clientY);
+  const press = {
+    pointerId: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    held: false,
+    timer: 0,
+  };
+  pointerPress = press;
+  if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+  press.timer = window.setTimeout(() => {
+    if (pointerPress !== press) return;
+    press.held = true;
+    holdEffect = createHoldEffect(press.x, press.y);
+    cursor.classList.add("is-holding");
+    requestFrame();
+  }, holdThreshold);
 });
 canvas.addEventListener("pointerleave", () => {
   previousPointer = null;
-  cursor.classList.remove("is-visible", "is-down");
+  cursor.classList.remove("is-visible");
 });
-window.addEventListener("pointerup", () => cursor.classList.remove("is-down"));
-window.addEventListener("pointercancel", () => cursor.classList.remove("is-down"));
+function finishPointerPress(event, canceled = false) {
+  if (!pointerPress || (event && event.pointerId !== pointerPress.pointerId)) return;
+  const press = pointerPress;
+  pointerPress = null;
+  window.clearTimeout(press.timer);
+  cursor.classList.remove("is-down", "is-holding");
+
+  if (press.held) {
+    if (holdEffect) {
+      holdEffect.releasing = true;
+      holdEffect.fadeRemaining = holdFadeDuration;
+      requestFrame();
+    }
+  } else if (!canceled) {
+    const x = event?.clientX ?? press.x;
+    const y = event?.clientY ?? press.y;
+    addClickBurst(x, y);
+    void playMappedSound(x, y);
+  }
+}
+
+window.addEventListener("pointerup", (event) => finishPointerPress(event));
+window.addEventListener("pointercancel", (event) => finishPointerPress(event, true));
 window.addEventListener("resize", resizeCanvas, { passive: true });
 window.addEventListener("keydown", (event) => {
   if (event.key.toLowerCase() === "m" && !event.repeat) {
     soundEnabled = !soundEnabled;
+    if (audioMasterGain && audioContext) {
+      audioMasterGain.gain.setTargetAtTime(soundEnabled ? 0.8 : 0, audioContext.currentTime, 0.025);
+    }
   }
 });
 

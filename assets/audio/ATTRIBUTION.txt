@@ -1,0 +1,41 @@
+Audio sample credits
+====================
+
+Instrument notes
+----------------
+
+The C4, E4, and A4 samples for violin, piano, and flute are copied unchanged
+from Tone.js Instruments by Nicholaus P. Brosowsky
+(nbrosowsky/tonejs-instruments) at commit
+622c2f1c32c8cfce4158ddc3eb26e518ddef37e5:
+https://github.com/nbrosowsky/tonejs-instruments/tree/622c2f1c32c8cfce4158ddc3eb26e518ddef37e5
+
+The instrument recordings are identified by that project as VSCO2 samples.
+The files are unmodified; the app changes playback rate to map notes. The
+samples are released under the Creative Commons Attribution 3.0 Unported
+license (CC BY 3.0):
+https://creativecommons.org/licenses/by/3.0/
+
+Nature and percussion samples
+-----------------------------
+
+These are unchanged low-quality MP3 previews of Freesound recordings. Each is
+published under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+- Starling chirp — Ragu21, sound 342163:
+  https://freesound.org/people/Ragu21/sounds/342163/
+- Bird chirp — alegemaate, sound 233254:
+  https://freesound.org/people/alegemaate/sounds/233254/
+- Water drops — beskhu, sound 273870:
+  https://freesound.org/people/beskhu/sounds/273870/
+- Granulized percussion hit — eryps, sound 355059:
+  https://freesound.org/people/eryps/sounds/355059/
+- Metal sheet hit — Stereo Surgeon, sound 262516:
+  https://freesound.org/people/Stereo%20Surgeon/sounds/262516/
+- Open bongo — oceansonmars, sound 710220:
+  https://freesound.org/people/oceansonmars/sounds/710220/
+- Deep shaker — spaghettiSFX, sound 795302:
+  https://freesound.org/people/spaghettiSFX/sounds/795302/
+- Bottle percussion — RutgerMuller, sound 365417:
+  https://freesound.org/people/RutgerMuller/sounds/365417/

@@ -36,14 +36,61 @@ main {
 #playground {
   position: absolute;
   inset: 0;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
 }
 
+main::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+}
+
+body[data-texture="grain"] main::before {
+  opacity: 0.075;
+  background-image:
+    radial-gradient(rgba(220, 230, 255, 0.42) 0.45px, transparent 0.85px),
+    radial-gradient(rgba(220, 230, 255, 0.26) 0.4px, transparent 0.8px);
+  background-position: 0 0, 2px 3px;
+  background-size: 5px 5px, 7px 7px;
+}
+
+body[data-texture="star-dust"] main::before {
+  opacity: 0.34;
+  background-image:
+    radial-gradient(circle at 8% 18%, rgba(196, 221, 255, 0.55) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 22% 76%, rgba(255, 220, 249, 0.42) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 39% 31%, rgba(196, 221, 255, 0.38) 0 0.8px, transparent 1.7px),
+    radial-gradient(circle at 56% 84%, rgba(255, 220, 249, 0.46) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 73% 22%, rgba(196, 221, 255, 0.48) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 91% 61%, rgba(255, 220, 249, 0.4) 0 0.9px, transparent 1.7px);
+}
+
+body[data-texture="nebula"] main::before {
+  opacity: 0.34;
+  background-image:
+    radial-gradient(ellipse at 24% 34%, rgba(76, 82, 160, 0.16), transparent 34%),
+    radial-gradient(ellipse at 78% 66%, rgba(132, 62, 132, 0.14), transparent 38%),
+    radial-gradient(ellipse at 52% 12%, rgba(47, 105, 126, 0.1), transparent 30%);
+}
+
+body[data-texture="wave-lines"] main::before {
+  opacity: 0.24;
+  background-image: repeating-radial-gradient(
+    ellipse at 50% 120%,
+    transparent 0 44px,
+    rgba(186, 202, 255, 0.075) 45px 46px,
+    transparent 47px 70px
+  );
+}
+
 #cursor {
   position: fixed;
-  z-index: 1;
+  z-index: 2;
   top: 0;
   left: 0;
   width: 24px;
@@ -84,6 +131,14 @@ main {
   width: 30px;
   height: 30px;
   border-color: rgba(255, 223, 250, 0.98);
+}
+
+#cursor.is-holding {
+  width: 36px;
+  height: 36px;
+  border-style: dashed;
+  border-color: rgba(213, 238, 255, 0.98);
+  box-shadow: 0 0 24px rgba(153, 193, 255, 0.6), inset 0 0 12px rgba(209, 229, 255, 0.32);
 }
 
 .visually-hidden {
