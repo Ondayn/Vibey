@@ -26,7 +26,7 @@ The Android APK uses Cordova and the Windows desktop app uses Electron. Both sta
 
 The **Build Vibey packages** workflow is manually triggered from the repository's **Actions** tab. It builds the Android APK on Ubuntu and the x64 Windows installer on Windows, then uploads each as a 30-day workflow artifact. It does not publish a GitHub Release.
 
-The Android job signs its package when all Android signing secrets are configured; otherwise it uploads a clearly labeled unsigned APK (`vibey-android-unsigned`). The Windows job uses the configured release certificate when its signing secrets are available; otherwise it creates a temporary self-signed debug certificate and uploads `vibey-windows-debug-signed`. That debug signature is useful for testing signature validation but is not trusted by Windows on other machines and will not remove publisher or SmartScreen warnings. The jobs choose signing independently. Open the completed workflow run to download its artifacts.
+The Android job uses the configured release keystore when all Android signing secrets are available; otherwise it builds a debug APK signed with the Android debug key and uploads `vibey-android-debug-signed`. This APK is installable for testing, but use the release keystore for production and app updates. The Windows job uses the configured release certificate when its signing secrets are available; otherwise it creates a temporary self-signed debug certificate and uploads `vibey-windows-debug-signed`. That debug signature is useful for testing signature validation but is not trusted by Windows on other machines and will not remove publisher or SmartScreen warnings. The jobs choose signing independently. Open the completed workflow run to download its artifacts.
 
 Add secrets under **Settings → Secrets and variables → Actions → New repository secret**. To enable Android APK signing, add:
 
@@ -52,7 +52,7 @@ Convert each keystore/PFX file to base64 on your machine, then save the output d
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("vibey-release.jks"))
 ```
 
-Create and keep the Android keystore and Windows release certificate private; never commit them or paste secret values into chat. Back up the Android keystore securely because future updates to the same Android app need a compatible signing key. An unsigned Android release APK must be signed before Android will install it. A debug-signed Windows installer has a valid test signature but remains untrusted unless the certificate is installed on the target machine. For publicly trusted Windows signing, configure the release certificate secrets above.
+Create and keep the Android keystore and Windows release certificate private; never commit them or paste secret values into chat. Back up the Android keystore securely because future updates to the same Android app need a compatible signing key. The debug-signed Android APK is for testing; production updates need the stable release keystore. A debug-signed Windows installer has a valid test signature but remains untrusted unless the certificate is installed on the target machine. For publicly trusted Windows signing, configure the release certificate secrets above.
 
 ### Build an Android APK
 
@@ -64,7 +64,7 @@ npm run android:init
 npm run android:apk
 ```
 
-`android:init` adds the Cordova Android 15 platform once. `android:apk` creates an installable debug-signed APK at `platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The GitHub Actions workflow creates a release APK, signed when the Android signing secrets are available. A first build needs internet to fetch the Android platform and build dependencies; the installed app runs offline.
+`android:init` adds the Cordova Android 15 platform once. `android:apk` creates an installable debug-signed APK at `platforms/android/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions creates a release APK when the Android signing secrets are available; otherwise it creates an installable debug APK for testing. A first build needs internet to fetch the Android platform and build dependencies; the installed app runs offline.
 
 ### Build a Windows installer
 

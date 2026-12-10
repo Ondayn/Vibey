@@ -61,8 +61,8 @@ jobs:
           if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" && -n "$ANDROID_STORE_PASSWORD" ]]; then
             mode=signed
           else
-            mode=unsigned
-            echo "::warning::Android signing secrets are incomplete; building an unsigned release APK."
+            mode=debug-signed
+            echo "::warning::Android release signing secrets are incomplete; building a debug APK signed with the Android debug key."
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
@@ -95,7 +95,7 @@ jobs:
           writeFileSync(process.env.ANDROID_BUILD_CONFIG, JSON.stringify(config), { mode: 0o600 });
           NODE
 
-      - name: Build release APK
+      - name: Build signed or debug-signed APK
         shell: bash
         env:
           SIGNING_MODE: ${{ steps.android-signing.outputs.mode }}
@@ -105,20 +105,17 @@ jobs:
           npm run stage
           if [[ "$SIGNING_MODE" == signed ]]; then
             npx cordova build android --release --buildConfig "$RUNNER_TEMP/vibey-android-build.json" -- --packageType=apk
+            apk_dir="platforms/android/app/build/outputs/apk/release"
           else
-            npx cordova build android --release -- --packageType=apk
+            npx cordova build android --debug -- --packageType=apk
+            apk_dir="platforms/android/app/build/outputs/apk/debug"
           fi
-          apk="$(find platforms/android/app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          apk="$(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           if [[ -z "$apk" ]]; then
-            echo "Cordova did not produce a release APK." >&2
+            echo "Cordova did not produce the expected $SIGNING_MODE APK." >&2
             exit 1
           fi
-          if [[ "$SIGNING_MODE" == signed ]]; then
-            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
-          elif [[ "$apk" != *-unsigned.apk ]]; then
-            echo "Expected an unsigned release APK, got: $(basename "$apk")" >&2
-            exit 1
-          fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
           mkdir -p artifacts
           cp "$apk" "artifacts/Vibey-android-${SIGNING_MODE}.apk"
           echo "Android package mode: $SIGNING_MODE" >> "$GITHUB_STEP_SUMMARY"
