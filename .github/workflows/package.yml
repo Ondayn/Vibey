@@ -186,6 +186,7 @@ jobs:
         run: |
           $debugCertificate = $null
           $debugCertificatePath = Join-Path $env:RUNNER_TEMP "vibey-debug-signing.pfx"
+          $debugPublicCertificatePath = Join-Path $env:RUNNER_TEMP "vibey-debug-signing.cer"
           try {
             if ($env:SIGNING_MODE -eq "debug-signed") {
               $debugCertificate = New-SelfSignedCertificate `
@@ -200,6 +201,15 @@ jobs:
                 -Cert $debugCertificate `
                 -FilePath $debugCertificatePath `
                 -Password $secureDebugPassword | Out-Null
+              Export-Certificate `
+                -Cert $debugCertificate `
+                -FilePath $debugPublicCertificatePath | Out-Null
+              Import-Certificate `
+                -FilePath $debugPublicCertificatePath `
+                -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
+              Import-Certificate `
+                -FilePath $debugPublicCertificatePath `
+                -CertStoreLocation "Cert:\CurrentUser\TrustedPublisher" | Out-Null
               $env:WIN_CSC_LINK = $debugCertificatePath
               $env:WIN_CSC_KEY_PASSWORD = $debugPassword
             }
@@ -215,21 +225,29 @@ jobs:
             $outputPath = Join-Path "artifacts" "Vibey-Setup-$env:SIGNING_MODE.exe"
             Move-Item -LiteralPath $installer.FullName -Destination $outputPath
             $signature = Get-AuthenticodeSignature -FilePath $outputPath
-            if ($env:SIGNING_MODE -eq "signed") {
-              if ($signature.Status -ne "Valid") {
-                throw "The Windows installer signature is not valid: $($signature.Status)"
-              }
-            } elseif ($signature.Status -notin @("Valid", "NotTrusted") -or
+            if ($signature.Status -ne "Valid") {
+              throw "The Windows installer signature is not valid: $($signature.Status)"
+            }
+            if ($env:SIGNING_MODE -eq "debug-signed" -and
                 $signature.SignerCertificate.Subject -ne "CN=Vibey Debug Signing") {
-              throw "The Windows installer does not have the expected debug signature: $($signature.Status)"
+              throw "The Windows installer does not have the expected debug signer: $($signature.SignerCertificate.Subject)"
             }
             "Windows package mode: $env:SIGNING_MODE" >> $env:GITHUB_STEP_SUMMARY
           } finally {
             if (Test-Path -LiteralPath $debugCertificatePath) {
               Remove-Item -LiteralPath $debugCertificatePath -Force
             }
+            if (Test-Path -LiteralPath $debugPublicCertificatePath) {
+              Remove-Item -LiteralPath $debugPublicCertificatePath -Force
+            }
             if ($null -ne $debugCertificate) {
-              Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($debugCertificate.Thumbprint)" -Force
+              $certificateThumbprint = $debugCertificate.Thumbprint
+              foreach ($store in @("My", "Root", "TrustedPublisher")) {
+                $certificateStorePath = "Cert:\CurrentUser\$store\$certificateThumbprint"
+                if (Test-Path -LiteralPath $certificateStorePath) {
+                  Remove-Item -LiteralPath $certificateStorePath -Force
+                }
+              }
             }
           }
 
