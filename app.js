@@ -11,6 +11,7 @@ const palette = [184, 205, 258, 284, 326, 42, 151];
 const emoji = ["✨", "💖", "🌙", "🦋", "🌸", "⭐", "🫧"];
 const noteFrequencies = [523.25, 587.33, 659.25, 783.99, 880];
 const particles = [];
+const maxCanvasPixels = 2_500_000;
 
 let width = 0;
 let height = 0;
@@ -35,9 +36,16 @@ function randomColor() {
 }
 
 function resizeCanvas() {
-  pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
   width = window.innerWidth;
   height = window.innerHeight;
+  pixelRatio = Math.max(
+    0.75,
+    Math.min(
+      window.devicePixelRatio || 1,
+      1.35,
+      Math.sqrt(maxCanvasPixels / Math.max(1, width * height)),
+    ),
+  );
   canvas.width = Math.round(width * pixelRatio);
   canvas.height = Math.round(height * pixelRatio);
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -51,9 +59,9 @@ function moveCursor(event) {
 }
 
 function addParticle(particle) {
-  const budget = reducedMotionQuery.matches ? 700 : 1500;
+  const budget = reducedMotionQuery.matches ? 500 : 1000;
   if (particles.length >= budget) {
-    particles.splice(0, particles.length - budget + 1);
+    particles.splice(0, Math.min(particles.length, Math.ceil(budget * 0.08)));
   }
 
   particles.push({
@@ -104,6 +112,7 @@ function getMaxScreenRadius(x, y) {
 
 function addScreenRipple(x, y) {
   const reducedMotion = reducedMotionQuery.matches;
+  const sides = Math.floor(random(5, 10));
   addParticle({
     type: "screenRipple",
     x,
@@ -111,7 +120,8 @@ function addScreenRipple(x, y) {
     maxRadius: getMaxScreenRadius(x, y) * (reducedMotion ? 0.5 : 1),
     rings: Math.floor(random(reducedMotion ? 2 : 4, reducedMotion ? 4 : 7)),
     spacing: random(22, 38),
-    sides: Math.floor(random(5, 10)),
+    sides,
+    polygonPath: createUnitPolygonPath(sides),
     lineWidth: random(1.5, 3),
     color: randomColor(),
     secondaryColor: randomColor(),
@@ -162,6 +172,11 @@ function addFirework(x, y) {
 
 function addExpandingPattern(x, y, type) {
   const reducedMotion = reducedMotionQuery.matches;
+  const arms = Math.floor(random(reducedMotion ? 1 : 2, reducedMotion ? 3 : 5));
+  const turns = random(2.5, 4.5);
+  const sides = Math.floor(random(5, 11));
+  const rays = Math.floor(random(reducedMotion ? 6 : 10, reducedMotion ? 10 : 19));
+  const rings = Math.floor(random(reducedMotion ? 2 : 3, reducedMotion ? 4 : 7));
   addParticle({
     type,
     x,
@@ -169,14 +184,30 @@ function addExpandingPattern(x, y, type) {
     maxRadius: getMaxScreenRadius(x, y) * (reducedMotion ? 0.5 : 1),
     color: randomColor(),
     secondaryColor: randomColor(),
-    sides: Math.floor(random(5, 11)),
-    arms: Math.floor(random(reducedMotion ? 1 : 2, reducedMotion ? 3 : 5)),
-    turns: random(2.5, 4.5),
-    rays: Math.floor(random(reducedMotion ? 6 : 10, reducedMotion ? 10 : 19)),
-    rings: Math.floor(random(reducedMotion ? 2 : 3, reducedMotion ? 4 : 7)),
+    sides,
+    arms,
+    turns,
+    rays,
+    rings,
     lineWidth: random(1, 2.8),
+    paths: type === "screenSpiral"
+      ? createSpiralPaths(arms, turns)
+      : createGeometryPaths(sides, rays, rings),
     life: reducedMotion ? 2 : random(2.6, 3.4),
   });
+}
+
+function createUnitPolygonPath(sides) {
+  const path = new window.Path2D();
+  for (let i = 0; i < sides; i += 1) {
+    const angle = (i / sides) * Math.PI * 2 - Math.PI / 2;
+    const x = Math.cos(angle);
+    const y = Math.sin(angle);
+    if (i === 0) path.moveTo(x, y);
+    else path.lineTo(x, y);
+  }
+  path.closePath();
+  return path;
 }
 
 function addMotionMotif(x, y) {
@@ -239,6 +270,50 @@ function drawPolygon(sides, radius, star = false) {
   star ? context.fill() : context.stroke();
 }
 
+function createSpiralPaths(arms, turns) {
+  const segments = 112;
+  const paths = [];
+
+  for (let arm = 0; arm < arms; arm += 1) {
+    const path = new window.Path2D();
+    for (let i = 0; i <= segments; i += 1) {
+      const step = i / segments;
+      const angle = step * turns * Math.PI * 2 + (arm / arms) * Math.PI * 2;
+      const x = Math.cos(angle) * step;
+      const y = Math.sin(angle) * step;
+      if (i === 0) path.moveTo(x, y);
+      else path.lineTo(x, y);
+    }
+    paths.push(path);
+  }
+
+  return paths;
+}
+
+function createGeometryPaths(sides, rays, rings) {
+  const raysPath = new window.Path2D();
+  for (let i = 0; i < rays; i += 1) {
+    const angle = (i / rays) * Math.PI * 2;
+    raysPath.moveTo(0, 0);
+    raysPath.lineTo(Math.cos(angle), Math.sin(angle));
+  }
+
+  const polygonsPath = new window.Path2D();
+  for (let ring = 1; ring <= rings; ring += 1) {
+    const radius = ring / rings;
+    for (let i = 0; i < sides; i += 1) {
+      const angle = (i / sides) * Math.PI * 2 - Math.PI / 2;
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius;
+      if (i === 0) polygonsPath.moveTo(x, y);
+      else polygonsPath.lineTo(x, y);
+    }
+    polygonsPath.closePath();
+  }
+
+  return [raysPath, polygonsPath];
+}
+
 function drawBranch(length, depth) {
   context.beginPath();
   context.moveTo(0, 0);
@@ -296,7 +371,12 @@ function drawScreenRipple(particle, progress) {
     if (particle.faceted && i % 2 === 0) {
       context.globalAlpha *= 0.62;
       context.strokeStyle = particle.secondaryColor;
-      drawPolygon(particle.sides, radius * 0.985);
+      const polygonRadius = radius * 0.985;
+      context.save();
+      context.scale(polygonRadius, polygonRadius);
+      context.lineWidth = particle.lineWidth / polygonRadius;
+      context.stroke(particle.polygonPath);
+      context.restore();
       context.globalAlpha /= 0.62;
     }
 
@@ -307,43 +387,31 @@ function drawScreenRipple(particle, progress) {
 }
 
 function drawScreenSpiral(particle, progress) {
-  const segments = 112;
   const radius = particle.maxRadius * progress;
-  context.lineWidth = particle.lineWidth;
+  if (radius < 1) return;
 
-  for (let arm = 0; arm < particle.arms; arm += 1) {
+  context.save();
+  context.scale(radius, radius);
+  context.lineWidth = particle.lineWidth / radius;
+  for (let arm = 0; arm < particle.paths.length; arm += 1) {
     context.strokeStyle = arm % 2 === 0 ? particle.color : particle.secondaryColor;
-    context.beginPath();
-    for (let i = 0; i <= segments; i += 1) {
-      const step = i / segments;
-      const angle = step * particle.turns * Math.PI * 2 + (arm / particle.arms) * Math.PI * 2;
-      const distance = step * radius;
-      const x = Math.cos(angle) * distance;
-      const y = Math.sin(angle) * distance;
-      if (i === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    }
-    context.stroke();
+    context.stroke(particle.paths[arm]);
   }
+  context.restore();
 }
 
 function drawScreenGeometry(particle, progress) {
   const radius = particle.maxRadius * progress;
-  context.lineWidth = particle.lineWidth;
+  if (radius < 1) return;
+
+  context.save();
+  context.scale(radius, radius);
+  context.lineWidth = particle.lineWidth / radius;
   context.strokeStyle = particle.color;
-
-  for (let i = 0; i < particle.rays; i += 1) {
-    const angle = (i / particle.rays) * Math.PI * 2;
-    context.beginPath();
-    context.moveTo(0, 0);
-    context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
-    context.stroke();
-  }
-
+  context.stroke(particle.paths[0]);
   context.strokeStyle = particle.secondaryColor;
-  for (let i = 1; i <= particle.rings; i += 1) {
-    drawPolygon(particle.sides, radius * (i / particle.rings));
-  }
+  context.stroke(particle.paths[1]);
+  context.restore();
 }
 
 function drawParticle(particle) {
@@ -362,7 +430,13 @@ function drawParticle(particle) {
   context.lineCap = "round";
   context.lineJoin = "round";
   context.shadowColor = particle.color;
-  context.shadowBlur = reducedMotionQuery.matches ? 4 : 9;
+  const glow = particle.type === "spark"
+    || particle.type === "dot"
+    || particle.type === "flower"
+    || particle.type === "emoji"
+    || particle.type === "letter"
+    || particle.type === "ring";
+  context.shadowBlur = glow ? (reducedMotionQuery.matches ? 3 : 5) : 0;
 
   switch (particle.type) {
     case "spark":
@@ -463,13 +537,10 @@ function renderFrame(time) {
     : 1 / 60;
   previousFrameTime = time;
 
-  context.save();
-  context.globalCompositeOperation = "destination-out";
-  context.fillStyle = `rgba(0, 0, 0, ${reducedMotionQuery.matches ? 0.22 : 0.12})`;
-  context.fillRect(0, 0, width, height);
-  context.restore();
+  context.clearRect(0, 0, width, height);
 
-  for (let i = particles.length - 1; i >= 0; i -= 1) {
+  let activeParticles = 0;
+  for (let i = 0; i < particles.length; i += 1) {
     const particle = particles[i];
     particle.age += delta;
     particle.x += particle.vx * delta;
@@ -479,11 +550,14 @@ function renderFrame(time) {
     particle.vy = particle.vy * drag + particle.gravity * delta;
 
     if (particle.age >= particle.life) {
-      particles.splice(i, 1);
-    } else {
-      drawParticle(particle);
+      continue;
     }
+
+    particles[activeParticles] = particle;
+    activeParticles += 1;
+    drawParticle(particle);
   }
+  particles.length = activeParticles;
 
   if (particles.length > 0) {
     requestFrame();
