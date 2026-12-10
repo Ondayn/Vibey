@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets"
+  xmlns:cdv="http://cordova.apache.org/ns/1.0"
+  id="net.ondayn.vibey"
+  version="1.0.0">
+  <name>Vibey</name>
+  <description>A little pocket of wonder.</description>
+  <content src="index.html" />
+  <access origin="https://localhost" />
+  <platform name="android">
+    <icon src="assets/icon-ldpi.png" density="ldpi" />
+    <icon src="assets/icon-mdpi.png" density="mdpi" />
+    <icon src="assets/icon-hdpi.png" density="hdpi" />
+    <icon src="assets/icon-xhdpi.png" density="xhdpi" />
+    <icon src="assets/icon-xxhdpi.png" density="xxhdpi" />
+    <icon src="assets/icon-xxxhdpi.png" density="xxxhdpi" />
+    <preference name="Fullscreen" value="true" />
+  </platform>
+</widget>

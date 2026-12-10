@@ -17,3 +17,71 @@ The screen has five invisible sound lanes from top to bottom: violin, piano, flu
 All audio files are bundled under `assets/audio`. The browser loads a selected sample from the local server on first use and caches it for the current page; no audio is downloaded from an external service. Sources and licenses are listed in [`assets/audio/ATTRIBUTION.txt`](assets/audio/ATTRIBUTION.txt). The background texture is randomly selected for each page load.
 
 The animation respects your device's reduced-motion preference.
+
+## Android and Windows packages
+
+The Android APK uses Cordova and the Windows desktop app uses Electron. Both stage the existing HTML, CSS, JavaScript, and bundled audio into `www/`; the app itself is not rewritten. No network access is needed at runtime: the audio is packaged locally and the Electron app serves files from its own secure local protocol. The Electron desktop build is larger than a system-WebView wrapper, but uses the current Electron release rather than the older runtime bundled by `cordova-electron`.
+
+### Build downloadable packages with GitHub Actions
+
+The **Build Vibey packages** workflow is manually triggered from the repository's **Actions** tab. It builds the Android APK on Ubuntu and the x64 Windows installer on Windows, then uploads each as a 30-day workflow artifact. It does not publish a GitHub Release.
+
+Each platform signs its package when all of that platform's signing secrets are configured; otherwise it uploads a clearly labeled unsigned package (`vibey-android-unsigned` or `vibey-windows-unsigned`). The jobs choose signing independently. Open the completed workflow run to download its artifacts.
+
+Add secrets under **Settings → Secrets and variables → Actions → New repository secret**. To enable Android APK signing, add:
+
+- `ANDROID_KEYSTORE_BASE64`: base64-encoded Android release keystore.
+- `ANDROID_KEY_ALIAS`: key alias in that keystore.
+- `ANDROID_STORE_PASSWORD`: keystore password.
+- `ANDROID_KEY_PASSWORD`: key password.
+
+To enable Windows installer signing, add:
+
+- `WINDOWS_CERTIFICATE_BASE64`: base64-encoded code-signing PFX certificate.
+- `WINDOWS_CERTIFICATE_PASSWORD`: PFX password.
+
+Create the Android keystore locally with `keytool` if needed:
+
+```sh
+keytool -genkeypair -v -keystore vibey-release.jks -alias vibey -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Convert each keystore/PFX file to base64 on your machine, then save the output directly as its corresponding GitHub Actions secret. For example, in PowerShell:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("vibey-release.jks"))
+```
+
+Create and keep the Android keystore and Windows certificate private; never commit them or paste secret values into chat. Back up the Android keystore securely because future updates to the same Android app need a compatible signing key. An unsigned Android release APK must be signed before Android will install it. An unsigned Windows installer may show an unknown-publisher or SmartScreen warning.
+
+### Build an Android APK
+
+Install Node.js and the Android build prerequisites (JDK 17 or newer, Android SDK, and Android SDK Build-Tools), then run from the repository root:
+
+```sh
+npm install
+npm run android:init
+npm run android:apk
+```
+
+`android:init` adds the Cordova Android 15 platform once. `android:apk` creates an installable debug-signed APK at `platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The GitHub Actions workflow creates a release APK, signed when the Android signing secrets are available. A first build needs internet to fetch the Android platform and build dependencies; the installed app runs offline.
+
+### Build a Windows installer
+
+On Windows, install Node.js and run:
+
+```sh
+npm install
+npm run windows:exe
+```
+
+This creates an x64 NSIS installer `.exe` under `artifacts/`. Local builds are unsigned unless a Windows signing certificate is configured. The GitHub Actions workflow signs the installer when its signing secrets are available. It bundles Electron, so the download is larger than an app that uses the system WebView. Build on Windows for the most reliable installer output.
+
+### Run the desktop app during development
+
+```sh
+npm install
+npm run desktop:dev
+```
+
+`npm run icon` regenerates the lightweight Vibey app icons used by both packages.

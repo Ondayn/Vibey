@@ -1,0 +1,59 @@
+{
+  "name": "vibey",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A little pocket of wonder",
+  "author": "Vibey",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "icon": "node scripts/create-icons.mjs",
+    "stage": "node scripts/stage.mjs",
+    "android:init": "npm run icon && npm run stage && cordova platform add android@15.1.0",
+    "android:apk": "npm run icon && npm run stage && cordova build android --debug",
+    "desktop:dev": "npm run stage && electron .",
+    "windows:exe": "npm run icon && npm run stage && electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "net.ondayn.vibey",
+    "productName": "Vibey",
+    "asar": true,
+    "directories": {
+      "output": "artifacts"
+    },
+    "files": [
+      "electron/**/*",
+      "www/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "cordova": {
+    "platforms": [
+      "android"
+    ],
+    "plugins": {}
+  },
+  "overrides": {
+    "tar": "^8.1.7"
+  },
+  "devDependencies": {
+    "cordova": "^13.0.0",
+    "cordova-android": "^15.1.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

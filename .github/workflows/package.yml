@@ -1,0 +1,215 @@
+name: Build Vibey packages
+
+on:
+  push:
+    branches:
+      - packaging/ci-workflow
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install Android SDK packages
+        run: |
+          set +e
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager_status=${PIPESTATUS[1]}
+          set -e
+          if [[ "$sdkmanager_status" -ne 0 ]]; then
+            exit "$sdkmanager_status"
+          fi
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Initialize Cordova Android
+        run: npm run android:init
+
+      - name: Select Android signing mode
+        id: android-signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" && -n "$ANDROID_STORE_PASSWORD" ]]; then
+            mode=signed
+          else
+            mode=unsigned
+            echo "::warning::Android signing secrets are incomplete; building an unsigned release APK."
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Android signing configuration
+        if: steps.android-signing.outputs.mode == 'signed'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/vibey-release.jks"
+          config="$RUNNER_TEMP/vibey-android-build.json"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+          ANDROID_KEYSTORE_PATH="$keystore" ANDROID_BUILD_CONFIG="$config" node <<'NODE'
+          const { writeFileSync } = require("node:fs");
+          const config = {
+            android: {
+              release: {
+                keystore: process.env.ANDROID_KEYSTORE_PATH,
+                storePassword: process.env.ANDROID_STORE_PASSWORD,
+                alias: process.env.ANDROID_KEY_ALIAS,
+                password: process.env.ANDROID_KEY_PASSWORD
+              }
+            }
+          };
+          writeFileSync(process.env.ANDROID_BUILD_CONFIG, JSON.stringify(config), { mode: 0o600 });
+          NODE
+
+      - name: Build release APK
+        shell: bash
+        env:
+          SIGNING_MODE: ${{ steps.android-signing.outputs.mode }}
+        run: |
+          set -euo pipefail
+          npm run icon
+          npm run stage
+          if [[ "$SIGNING_MODE" == signed ]]; then
+            npx cordova build android --release --buildConfig "$RUNNER_TEMP/vibey-android-build.json"
+          else
+            npx cordova build android --release
+          fi
+          apk="$(find platforms/android/app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [[ -z "$apk" ]]; then
+            echo "Cordova did not produce a release APK." >&2
+            exit 1
+          fi
+          if [[ "$SIGNING_MODE" == signed ]]; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          elif [[ "$apk" != *-unsigned.apk ]]; then
+            echo "Expected an unsigned release APK, got: $(basename "$apk")" >&2
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "$apk" "artifacts/Vibey-android-${SIGNING_MODE}.apk"
+          echo "Android package mode: $SIGNING_MODE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary Android signing files
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/vibey-release.jks" "$RUNNER_TEMP/vibey-android-build.json"
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibey-android-${{ steps.android-signing.outputs.mode }}
+          path: artifacts/Vibey-android-${{ steps.android-signing.outputs.mode }}.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Select Windows signing mode
+        id: windows-signing
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_BASE64) -and
+              -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            $mode = "signed"
+          } else {
+            $mode = "unsigned"
+            Write-Warning "Windows signing secrets are incomplete; building an unsigned installer."
+          }
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+
+      - name: Prepare Windows signing certificate
+        id: windows-certificate
+        if: steps.windows-signing.outputs.mode == 'signed'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+        run: |
+          $certificatePath = Join-Path $env:RUNNER_TEMP "vibey-code-signing.pfx"
+          $certificateBytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64)
+          [IO.File]::WriteAllBytes($certificatePath, $certificateBytes)
+          "path=$certificatePath" >> $env:GITHUB_OUTPUT
+
+      - name: Build Windows installer
+        shell: pwsh
+        env:
+          SIGNING_MODE: ${{ steps.windows-signing.outputs.mode }}
+          WIN_CSC_LINK: ${{ steps.windows-certificate.outputs.path }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          npm run windows:exe
+          $installer = Get-ChildItem artifacts -File -Filter "*.exe" | Select-Object -First 1
+          if ($null -eq $installer) {
+            throw "Electron Builder did not produce a Windows installer."
+          }
+          $outputPath = Join-Path "artifacts" "Vibey-Setup-$env:SIGNING_MODE.exe"
+          Move-Item -LiteralPath $installer.FullName -Destination $outputPath
+          if ($env:SIGNING_MODE -eq "signed") {
+            $signature = Get-AuthenticodeSignature -FilePath $outputPath
+            if ($signature.Status -ne "Valid") {
+              throw "The Windows installer signature is not valid: $($signature.Status)"
+            }
+          }
+          "Windows package mode: $env:SIGNING_MODE" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Remove temporary Windows signing certificate
+        if: always() && steps.windows-certificate.outputs.path != ''
+        shell: pwsh
+        env:
+          CERTIFICATE_PATH: ${{ steps.windows-certificate.outputs.path }}
+        run: Remove-Item -LiteralPath $env:CERTIFICATE_PATH -Force
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibey-windows-${{ steps.windows-signing.outputs.mode }}
+          path: artifacts/Vibey-Setup-${{ steps.windows-signing.outputs.mode }}.exe
+          if-no-files-found: error
+          retention-days: 30
