@@ -11,7 +11,7 @@
     "android:init": "npm run icon && npm run stage && cordova platform add android@15.1.0",
     "android:apk": "npm run icon && npm run stage && cordova build android --debug",
     "desktop:dev": "npm run stage && electron .",
-    "windows:exe": "npm run icon && npm run stage && electron-builder --win nsis --x64"
+    "windows:exe": "npm run icon && npm run stage && electron-builder --win nsis --x64 --publish never"
   },
   "build": {
     "appId": "net.ondayn.vibey",
