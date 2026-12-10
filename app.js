@@ -1,4 +1,5 @@
 const canvas = document.querySelector("#playground");
+const cursor = document.querySelector("#cursor");
 const context = canvas.getContext("2d");
 
 if (!context) {
@@ -43,8 +44,14 @@ function resizeCanvas() {
   requestFrame();
 }
 
+function moveCursor(event) {
+  if (event.pointerType === "touch") return;
+  cursor.style.transform = `translate3d(${event.clientX}px, ${event.clientY}px, 0) translate(-50%, -50%)`;
+  cursor.classList.add("is-visible");
+}
+
 function addParticle(particle) {
-  const budget = reducedMotionQuery.matches ? 900 : 2200;
+  const budget = reducedMotionQuery.matches ? 700 : 1500;
   if (particles.length >= budget) {
     particles.splice(0, particles.length - budget + 1);
   }
@@ -54,25 +61,34 @@ function addParticle(particle) {
     life: particle.life ?? random(0.7, 1.25),
     rotation: random(0, Math.PI * 2),
     spin: random(-1.5, 1.5),
+    vx: 0,
+    vy: 0,
     gravity: 0,
     ...particle,
   });
 }
 
-function addSparkBurst(x, y, count, speed = 145) {
+function addSparkBurst(x, y, count, speed = 105) {
+  const edgePadding = Math.min(66, width / 4, height / 4);
+
   for (let i = 0; i < count; i += 1) {
     const angle = random(0, Math.PI * 2);
     const velocity = random(speed * 0.35, speed);
+    let vx = Math.cos(angle) * velocity;
+    let vy = Math.sin(angle) * velocity;
+    if ((x <= edgePadding && vx < 0) || (x >= width - edgePadding && vx > 0)) vx *= -1;
+    if ((y <= edgePadding && vy < 0) || (y >= height - edgePadding && vy > 0)) vy *= -1;
+
     addParticle({
       type: Math.random() > 0.45 ? "spark" : "dot",
       x,
       y,
-      vx: Math.cos(angle) * velocity,
-      vy: Math.sin(angle) * velocity,
-      gravity: 30,
+      vx,
+      vy,
+      gravity: 18,
       size: random(2, 6),
       color: randomColor(),
-      life: random(0.6, 1.15),
+      life: random(0.42, 0.72),
     });
   }
 }
@@ -80,7 +96,7 @@ function addSparkBurst(x, y, count, speed = 145) {
 function addMotionMotif(x, y) {
   const types = ["spiral", "branch", "geometry", "orbit", "spark"];
   const type = randomItem(types);
-  const size = random(8, 22);
+  const size = random(7, 18);
   const color = randomColor();
 
   if (type === "spark") {
@@ -92,7 +108,7 @@ function addMotionMotif(x, y) {
       vy: random(-12, 12),
       size,
       color,
-      life: random(0.5, 0.95),
+      life: random(0.32, 0.52),
     });
     return;
   }
@@ -106,7 +122,7 @@ function addMotionMotif(x, y) {
     size,
     color,
     sides: Math.floor(random(3, 7)),
-    life: random(0.85, 1.45),
+    life: random(0.42, 0.68),
   });
 }
 
@@ -192,7 +208,7 @@ function drawParticle(particle) {
   context.lineCap = "round";
   context.lineJoin = "round";
   context.shadowColor = particle.color;
-  context.shadowBlur = reducedMotionQuery.matches ? 5 : 14;
+  context.shadowBlur = reducedMotionQuery.matches ? 4 : 9;
 
   switch (particle.type) {
     case "spark":
@@ -208,6 +224,16 @@ function drawParticle(particle) {
       context.arc(0, 0, size * (0.7 + progress * 1.5), 0, Math.PI * 2);
       context.stroke();
       break;
+    case "ripple": {
+      const radius = size * (0.35 + progress * 0.9);
+      context.lineWidth = Math.max(1, size * 0.08);
+      context.beginPath();
+      context.arc(0, 0, radius, 0, Math.PI * 2);
+      context.stroke();
+      context.globalAlpha *= 0.7;
+      drawPolygon(particle.sides, radius * 0.72);
+      break;
+    }
     case "spiral": {
       context.beginPath();
       for (let i = 0; i <= 42; i += 1) {
@@ -222,7 +248,7 @@ function drawParticle(particle) {
       break;
     }
     case "branch":
-      drawBranch(size, reducedMotionQuery.matches ? 3 : 4);
+      drawBranch(size, 3);
       break;
     case "geometry":
       drawPolygon(particle.sides, size, true);
@@ -260,13 +286,13 @@ function drawParticle(particle) {
 function renderFrame(time) {
   animationFrame = 0;
   const delta = previousFrameTime
-    ? Math.min((time - previousFrameTime) / 1000, 0.05)
+    ? Math.min((time - previousFrameTime) / 1000, 0.033)
     : 1 / 60;
   previousFrameTime = time;
 
   context.save();
   context.globalCompositeOperation = "destination-out";
-  context.fillStyle = `rgba(0, 0, 0, ${reducedMotionQuery.matches ? 0.18 : 0.055})`;
+  context.fillStyle = `rgba(0, 0, 0, ${reducedMotionQuery.matches ? 0.22 : 0.12})`;
   context.fillRect(0, 0, width, height);
   context.restore();
 
@@ -275,8 +301,9 @@ function renderFrame(time) {
     particle.age += delta;
     particle.x += particle.vx * delta;
     particle.y += particle.vy * delta;
-    particle.vx *= 0.985;
-    particle.vy = particle.vy * 0.985 + particle.gravity * delta;
+    const drag = 0.985 ** (delta * 60);
+    particle.vx *= drag;
+    particle.vy = particle.vy * drag + particle.gravity * delta;
 
     if (particle.age >= particle.life) {
       particles.splice(i, 1);
@@ -300,29 +327,41 @@ function requestFrame() {
 }
 
 function handlePointerMove(event) {
-  const current = { x: event.clientX, y: event.clientY };
-  if (!previousPointer) {
+  moveCursor(event);
+  const coalescedEvents = event.getCoalescedEvents?.();
+  const pointerEvents = coalescedEvents?.length ? coalescedEvents : [event];
+  let addedTrail = false;
+
+  for (const pointerEvent of pointerEvents) {
+    const current = { x: pointerEvent.clientX, y: pointerEvent.clientY };
+    if (!previousPointer) {
+      previousPointer = current;
+      continue;
+    }
+
+    const dx = current.x - previousPointer.x;
+    const dy = current.y - previousPointer.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 3) {
+      previousPointer = current;
+      continue;
+    }
+
+    const stepSize = reducedMotionQuery.matches ? 34 : 22;
+    const steps = Math.min(Math.ceil(distance / stepSize), 24);
+    for (let i = 1; i <= steps; i += 1) {
+      const progress = i / steps;
+      addMotionMotif(
+        previousPointer.x + dx * progress,
+        previousPointer.y + dy * progress,
+      );
+    }
+
     previousPointer = current;
-    return;
+    addedTrail ||= steps > 0;
   }
 
-  const dx = current.x - previousPointer.x;
-  const dy = current.y - previousPointer.y;
-  const distance = Math.hypot(dx, dy);
-  if (distance < 3) return;
-
-  const stepSize = reducedMotionQuery.matches ? 28 : 15;
-  const steps = Math.min(Math.ceil(distance / stepSize), 12);
-  for (let i = 1; i <= steps; i += 1) {
-    const progress = i / steps;
-    addMotionMotif(
-      previousPointer.x + dx * progress,
-      previousPointer.y + dy * progress,
-    );
-  }
-
-  previousPointer = current;
-  requestFrame();
+  if (addedTrail) requestFrame();
 }
 
 function playClickSound() {
@@ -349,15 +388,29 @@ function playClickSound() {
 }
 
 function addClickBurst(x, y) {
-  const count = reducedMotionQuery.matches ? 10 : 18;
-  const burstType = Math.floor(Math.random() * 6);
+  const edgePadding = Math.min(66, width / 4, height / 4);
+  x = Math.max(edgePadding, Math.min(width - edgePadding, x));
+  y = Math.max(edgePadding, Math.min(height - edgePadding, y));
+  const count = reducedMotionQuery.matches ? 8 : 14;
+  const burstType = Math.floor(Math.random() * 7);
 
   if (burstType === 0) {
-    addSparkBurst(x, y, count, 170);
+    addSparkBurst(x, y, count, 95);
   } else if (burstType === 1) {
-    addParticle({ type: "ring", x, y, size: random(16, 28), color: randomColor(), life: 0.85 });
-    addSparkBurst(x, y, count + 8, 225);
+    addParticle({
+      type: "ripple",
+      x,
+      y,
+      size: random(28, 38),
+      sides: Math.floor(random(3, 7)),
+      color: randomColor(),
+      life: 0.62,
+    });
+    addSparkBurst(x, y, Math.ceil(count * 0.5), 65);
   } else if (burstType === 2) {
+    addParticle({ type: "ring", x, y, size: random(16, 24), color: randomColor(), life: 0.55 });
+    addSparkBurst(x, y, count + 4, 125);
+  } else if (burstType === 3) {
     addParticle({
       type: "emoji",
       x,
@@ -365,20 +418,20 @@ function addClickBurst(x, y) {
       size: random(25, 38),
       color: randomColor(),
       glyph: randomItem(emoji),
-      vy: -24,
-      life: 1.15,
+      vy: -14,
+      life: 0.82,
     });
-    addSparkBurst(x, y, Math.ceil(count * 0.6), 120);
-  } else if (burstType === 3) {
-    addParticle({ type: "flower", x, y, size: random(22, 32), color: randomColor(), life: 1.25 });
-    addSparkBurst(x, y, Math.ceil(count * 0.6), 110);
+    addSparkBurst(x, y, Math.ceil(count * 0.5), 75);
   } else if (burstType === 4) {
-    addParticle({ type: "emoji", x, y, size: random(30, 42), color: randomColor(), glyph: "🦄", life: 1.2 });
-    addSparkBurst(x, y, Math.ceil(count * 0.8), 135);
+    addParticle({ type: "flower", x, y, size: random(22, 32), color: randomColor(), life: 0.85 });
+    addSparkBurst(x, y, Math.ceil(count * 0.5), 70);
+  } else if (burstType === 5) {
+    addParticle({ type: "emoji", x, y, size: random(30, 42), color: randomColor(), glyph: "🦄", life: 0.86 });
+    addSparkBurst(x, y, Math.ceil(count * 0.6), 75);
   } else {
     const glyph = String.fromCharCode(Math.floor(random(65, 91)));
-    addParticle({ type: "letter", x, y, size: random(25, 38), color: randomColor(), glyph, vy: -20, life: 1.1 });
-    addSparkBurst(x, y, Math.ceil(count * 0.6), 115);
+    addParticle({ type: "letter", x, y, size: random(25, 38), color: randomColor(), glyph, vy: -12, life: 0.82 });
+    addSparkBurst(x, y, Math.ceil(count * 0.5), 70);
   }
 
   playClickSound();
@@ -388,12 +441,17 @@ function addClickBurst(x, y) {
 canvas.addEventListener("pointermove", handlePointerMove, { passive: true });
 canvas.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
+  moveCursor(event);
+  cursor.classList.add("is-down");
   previousPointer = { x: event.clientX, y: event.clientY };
   addClickBurst(event.clientX, event.clientY);
 });
 canvas.addEventListener("pointerleave", () => {
   previousPointer = null;
+  cursor.classList.remove("is-visible", "is-down");
 });
+window.addEventListener("pointerup", () => cursor.classList.remove("is-down"));
+window.addEventListener("pointercancel", () => cursor.classList.remove("is-down"));
 window.addEventListener("resize", resizeCanvas, { passive: true });
 window.addEventListener("keydown", (event) => {
   if (event.key.toLowerCase() === "m" && !event.repeat) {
