@@ -93,6 +93,92 @@ function addSparkBurst(x, y, count, speed = 105) {
   }
 }
 
+function getMaxScreenRadius(x, y) {
+  return Math.max(
+    Math.hypot(x, y),
+    Math.hypot(width - x, y),
+    Math.hypot(x, height - y),
+    Math.hypot(width - x, height - y),
+  );
+}
+
+function addScreenRipple(x, y) {
+  const reducedMotion = reducedMotionQuery.matches;
+  addParticle({
+    type: "screenRipple",
+    x,
+    y,
+    maxRadius: getMaxScreenRadius(x, y) * (reducedMotion ? 0.5 : 1),
+    rings: Math.floor(random(reducedMotion ? 2 : 4, reducedMotion ? 4 : 7)),
+    spacing: random(22, 38),
+    sides: Math.floor(random(5, 10)),
+    lineWidth: random(1.5, 3),
+    color: randomColor(),
+    secondaryColor: randomColor(),
+    faceted: Math.random() > 0.4,
+    dashed: Math.random() > 0.72,
+    life: reducedMotion ? 2.2 : random(2.8, 3.5),
+  });
+}
+
+function addFirework(x, y) {
+  const reducedMotion = reducedMotionQuery.matches;
+  const edgePadding = Math.min(66, width / 4, height / 4);
+  const count = Math.floor(random(reducedMotion ? 18 : 40, reducedMotion ? 30 : 58));
+
+  for (let i = 0; i < count; i += 1) {
+    const angle = random(0, Math.PI * 2);
+    const speed = random(reducedMotion ? 90 : 180, reducedMotion ? 260 : 620);
+    let vx = Math.cos(angle) * speed;
+    let vy = Math.sin(angle) * speed;
+    if ((x <= edgePadding && vx < 0) || (x >= width - edgePadding && vx > 0)) vx *= -1;
+    if ((y <= edgePadding && vy < 0) || (y >= height - edgePadding && vy > 0)) vy *= -1;
+
+    addParticle({
+      type: Math.random() > 0.18 ? "comet" : "spark",
+      x,
+      y,
+      vx,
+      vy,
+      gravity: random(16, 46),
+      rotation: Math.atan2(vy, vx),
+      spin: random(-0.2, 0.2),
+      size: random(2.5, 6),
+      color: Math.random() > 0.78 ? "#ffffff" : randomColor(),
+      life: reducedMotion ? random(0.9, 1.3) : random(1.15, 2),
+    });
+  }
+
+  addParticle({
+    type: "ring",
+    x,
+    y,
+    size: random(22, 34),
+    color: "#ffffff",
+    lineWidth: random(2, 4),
+    life: 0.65,
+  });
+}
+
+function addExpandingPattern(x, y, type) {
+  const reducedMotion = reducedMotionQuery.matches;
+  addParticle({
+    type,
+    x,
+    y,
+    maxRadius: getMaxScreenRadius(x, y) * (reducedMotion ? 0.5 : 1),
+    color: randomColor(),
+    secondaryColor: randomColor(),
+    sides: Math.floor(random(5, 11)),
+    arms: Math.floor(random(reducedMotion ? 1 : 2, reducedMotion ? 3 : 5)),
+    turns: random(2.5, 4.5),
+    rays: Math.floor(random(reducedMotion ? 6 : 10, reducedMotion ? 10 : 19)),
+    rings: Math.floor(random(reducedMotion ? 2 : 3, reducedMotion ? 4 : 7)),
+    lineWidth: random(1, 2.8),
+    life: reducedMotion ? 2 : random(2.6, 3.4),
+  });
+}
+
 function addMotionMotif(x, y) {
   const types = ["spiral", "branch", "geometry", "orbit", "spark"];
   const type = randomItem(types);
@@ -192,6 +278,74 @@ function drawFlower(size) {
   context.fill();
 }
 
+function drawScreenRipple(particle, progress) {
+  const expansion = particle.maxRadius * progress;
+  context.lineWidth = particle.lineWidth * (1 - progress * 0.35);
+  context.setLineDash(particle.dashed ? [12, 9] : []);
+
+  for (let i = 0; i < particle.rings; i += 1) {
+    const radius = expansion - i * particle.spacing;
+    if (radius <= 0) continue;
+
+    context.globalAlpha *= 1 - i * 0.09;
+    context.strokeStyle = i % 2 === 0 ? particle.color : particle.secondaryColor;
+    context.beginPath();
+    context.arc(0, 0, radius, 0, Math.PI * 2);
+    context.stroke();
+
+    if (particle.faceted && i % 2 === 0) {
+      context.globalAlpha *= 0.62;
+      context.strokeStyle = particle.secondaryColor;
+      drawPolygon(particle.sides, radius * 0.985);
+      context.globalAlpha /= 0.62;
+    }
+
+    context.globalAlpha /= 1 - i * 0.09;
+  }
+
+  context.setLineDash([]);
+}
+
+function drawScreenSpiral(particle, progress) {
+  const segments = 112;
+  const radius = particle.maxRadius * progress;
+  context.lineWidth = particle.lineWidth;
+
+  for (let arm = 0; arm < particle.arms; arm += 1) {
+    context.strokeStyle = arm % 2 === 0 ? particle.color : particle.secondaryColor;
+    context.beginPath();
+    for (let i = 0; i <= segments; i += 1) {
+      const step = i / segments;
+      const angle = step * particle.turns * Math.PI * 2 + (arm / particle.arms) * Math.PI * 2;
+      const distance = step * radius;
+      const x = Math.cos(angle) * distance;
+      const y = Math.sin(angle) * distance;
+      if (i === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    }
+    context.stroke();
+  }
+}
+
+function drawScreenGeometry(particle, progress) {
+  const radius = particle.maxRadius * progress;
+  context.lineWidth = particle.lineWidth;
+  context.strokeStyle = particle.color;
+
+  for (let i = 0; i < particle.rays; i += 1) {
+    const angle = (i / particle.rays) * Math.PI * 2;
+    context.beginPath();
+    context.moveTo(0, 0);
+    context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    context.stroke();
+  }
+
+  context.strokeStyle = particle.secondaryColor;
+  for (let i = 1; i <= particle.rings; i += 1) {
+    drawPolygon(particle.sides, radius * (i / particle.rings));
+  }
+}
+
 function drawParticle(particle) {
   const progress = particle.age / particle.life;
   const opacity = Math.max(0, 1 - progress);
@@ -222,6 +376,7 @@ function drawParticle(particle) {
     case "ring":
       context.beginPath();
       context.arc(0, 0, size * (0.7 + progress * 1.5), 0, Math.PI * 2);
+      context.lineWidth = particle.lineWidth ?? context.lineWidth;
       context.stroke();
       break;
     case "ripple": {
@@ -234,6 +389,24 @@ function drawParticle(particle) {
       drawPolygon(particle.sides, radius * 0.72);
       break;
     }
+    case "screenRipple":
+      drawScreenRipple(particle, progress);
+      break;
+    case "screenSpiral":
+      drawScreenSpiral(particle, progress);
+      break;
+    case "screenGeometry":
+      drawScreenGeometry(particle, progress);
+      break;
+    case "comet":
+      context.beginPath();
+      context.moveTo(-size * 4, 0);
+      context.lineTo(size * 0.6, 0);
+      context.stroke();
+      context.beginPath();
+      context.arc(0, 0, size * 0.5, 0, Math.PI * 2);
+      context.fill();
+      break;
     case "spiral": {
       context.beginPath();
       for (let i = 0; i <= 42; i += 1) {
@@ -388,50 +561,40 @@ function playClickSound() {
 }
 
 function addClickBurst(x, y) {
-  const edgePadding = Math.min(66, width / 4, height / 4);
-  x = Math.max(edgePadding, Math.min(width - edgePadding, x));
-  y = Math.max(edgePadding, Math.min(height - edgePadding, y));
-  const count = reducedMotionQuery.matches ? 8 : 14;
-  const burstType = Math.floor(Math.random() * 7);
+  const burstType = Math.floor(Math.random() * 8);
 
-  if (burstType === 0) {
-    addSparkBurst(x, y, count, 95);
-  } else if (burstType === 1) {
-    addParticle({
-      type: "ripple",
-      x,
-      y,
-      size: random(28, 38),
-      sides: Math.floor(random(3, 7)),
-      color: randomColor(),
-      life: 0.62,
-    });
-    addSparkBurst(x, y, Math.ceil(count * 0.5), 65);
-  } else if (burstType === 2) {
-    addParticle({ type: "ring", x, y, size: random(16, 24), color: randomColor(), life: 0.55 });
-    addSparkBurst(x, y, count + 4, 125);
-  } else if (burstType === 3) {
-    addParticle({
-      type: "emoji",
-      x,
-      y,
-      size: random(25, 38),
-      color: randomColor(),
-      glyph: randomItem(emoji),
-      vy: -14,
-      life: 0.82,
-    });
-    addSparkBurst(x, y, Math.ceil(count * 0.5), 75);
+  if (burstType < 2) {
+    addScreenRipple(x, y);
+  } else if (burstType < 4) {
+    addFirework(x, y);
   } else if (burstType === 4) {
-    addParticle({ type: "flower", x, y, size: random(22, 32), color: randomColor(), life: 0.85 });
-    addSparkBurst(x, y, Math.ceil(count * 0.5), 70);
+    addExpandingPattern(x, y, "screenSpiral");
   } else if (burstType === 5) {
-    addParticle({ type: "emoji", x, y, size: random(30, 42), color: randomColor(), glyph: "🦄", life: 0.86 });
-    addSparkBurst(x, y, Math.ceil(count * 0.6), 75);
+    addExpandingPattern(x, y, "screenGeometry");
+  } else if (burstType === 6) {
+    addParticle({ type: "flower", x, y, size: random(34, 52), color: randomColor(), life: 1.2 });
+    addParticle({ type: "ring", x, y, size: random(30, 48), color: randomColor(), life: 0.9 });
+    addSparkBurst(x, y, 24, 150);
   } else {
-    const glyph = String.fromCharCode(Math.floor(random(65, 91)));
-    addParticle({ type: "letter", x, y, size: random(25, 38), color: randomColor(), glyph, vy: -12, life: 0.82 });
-    addSparkBurst(x, y, Math.ceil(count * 0.5), 70);
+    const variant = Math.floor(Math.random() * 3);
+    if (variant === 0) {
+      addParticle({
+        type: "emoji",
+        x,
+        y,
+        size: random(42, 64),
+        color: randomColor(),
+        glyph: randomItem(emoji),
+        vy: -18,
+        life: 1.25,
+      });
+    } else if (variant === 1) {
+      addParticle({ type: "emoji", x, y, size: random(46, 68), color: randomColor(), glyph: "🦄", life: 1.3 });
+    } else {
+      const glyph = String.fromCharCode(Math.floor(random(65, 91)));
+      addParticle({ type: "letter", x, y, size: random(44, 66), color: randomColor(), glyph, vy: -14, life: 1.25 });
+    }
+    addSparkBurst(x, y, 22, 140);
   }
 
   playClickSound();

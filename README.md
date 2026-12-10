@@ -1,6 +1,6 @@
 # Vibey
 
-A full-screen generative playground: move your pointer to leave colorful patterns, then click or tap for a surprise.
+A full-screen generative playground: move your pointer to leave colorful patterns, then click or tap to launch screen-wide ripples, fireworks, spirals, and other surprises.
 
 ## Run locally
 
