@@ -104,9 +104,9 @@ jobs:
           npm run icon
           npm run stage
           if [[ "$SIGNING_MODE" == signed ]]; then
-            npx cordova build android --release --buildConfig "$RUNNER_TEMP/vibey-android-build.json"
+            npx cordova build android --release --buildConfig "$RUNNER_TEMP/vibey-android-build.json" -- --packageType=apk
           else
-            npx cordova build android --release
+            npx cordova build android --release -- --packageType=apk
           fi
           apk="$(find platforms/android/app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           if [[ -z "$apk" ]]; then
